@@ -6,6 +6,8 @@ Build MedRAG V2 from an empty repository as a clinical evidence review applicati
 
 Use FastAPI for the public API, and React for the interface. PostgreSQL in Docker stores case metadata, reports and image paths. FAISS stores dense search embedding indexes. MinIO provides S3-compatible storage for images. Run all services in Docker and persist data in named Docker volumes. Keep non-secret settings in one validated YAML configuration file. Supply passwords and credentials through Docker secrets.
 
+Nginx as the single public entry point for the application, serving the React frontend and reverse-proxying API requests to FastAPI. Configure upload size limits, HTTPS termination, and suitable proxy timeouts, with buffering disabled for server-sent event endpoints. Expose only Nginx publicly and keep PostgreSQL, MinIO, inference services, and monitoring endpoints on private Docker networks.
+
 ## Agent workflow and model roles
 
 Use Pydantic AI for typed model calls and workflow control. First validate the request and input its image and report. Ask Gemma 3 4B to return a structured search plan with text queries, keywords and required evidence fields. Validate the plan and execute only approved tools. The agent must not generate SQL or call arbitrary tools.
