@@ -1,22 +1,508 @@
-<html>
-<body>
-<!--StartFragment--><h1><span>MedRAG V2: Agentic Radiology Evidence Review System</span></h1><h2><span>1. Project Overview</span></h2><p><span>MedRAG V2 is a clinical evidence review application that helps clinicians review radiology studies using a curated library of existing cases.</span></p><p><span>A user uploads a radiology image and its corresponding report. The system retrieves relevant cases using multimodal and lexical search, evaluates the supporting evidence, and generates a structured review containing observations, possible discrepancies, and proposed report edits.</span></p><p><span>The system is designed to support clinical decision-making, not replace it. It must clearly communicate uncertainty, distinguish retrieved evidence from observations about the current study, and allow clinicians to accept, reject, or edit every proposed change. It must never present its output as a confirmed diagnosis or automatically modify the original report.</span></p><h3><span>Primary objectives</span></h3><ul><li><p><span>Support radiology image and report uploads.</span></p></li><li><p><span>Retrieve relevant cases using image, text, and lexical search.</span></p></li><li><p><span>Generate structured evidence-backed review suggestions.</span></p></li><li><p><span>Communicate uncertainty and abstain when evidence is insufficient.</span></p></li><li><p><span>Allow clinicians to review and manage every proposed change.</span></p></li><li><p><span>Maintain traceability across uploaded studies, retrieved evidence, model outputs, and clinician decisions.</span></p></li></ul><h2><span>2. System Architecture</span></h2><p><span>The application will use a containerized, service-oriented architecture.</span></p>
-Component | Technology | Responsibility
--- | -- | --
-Frontend | React | Study upload, review workspace, evidence presentation, and clinician feedback
-API | FastAPI | Request handling, validation, job creation, and review APIs
-Workflow orchestration | Pydantic AI | Typed model interactions, tool execution, and workflow control
-Background workers | Python | Asynchronous review and retrieval processing
-Database | PostgreSQL | Persistent application data and source of truth
-Vector search | FAISS | Dense image and text similarity search
-Lexical search | ParadeDB pg_search | BM25-based retrieval
-Object storage | MinIO | Original uploads and derived image storage
-LLM inference | llama-server | Local model inference through a provider-neutral interface
-Reverse proxy | Nginx | Public entry point, frontend serving, and API routing
-Monitoring | Prometheus and Grafana | Metrics collection, dashboards, and service monitoring
-Documentation | Sphinx and GitHub Pages | Technical documentation and project reference
+# MedRAG V2: Agentic Radiology Evidence Review System
 
-<h3><span>7.1 Evidence presentation</span></h3><p><span>Each evidence card should display:</span></p><ul><li><p><span>Case ID.</span></p></li><li><p><span>Relevant image or image preview.</span></p></li><li><p><span>Report excerpt.</span></p></li><li><p><span>Retrieval rank.</span></p></li><li><p><span>Image similarity.</span></p></li><li><p><span>Text retrieval relevance.</span></p></li><li><p><span>BM25 and cross-encoder signals, where applicable.</span></p></li></ul><p><span>Display retrieval signals separately rather than combining them into an unexplained confidence score.</span></p><h3><span>7.2 Review interactions</span></h3><p><span>For every proposed edit, the clinician must be able to:</span></p><ul><li><p><span>Accept the suggestion.</span></p></li><li><p><span>Reject the suggestion.</span></p></li><li><p><span>Edit the suggested wording.</span></p></li></ul><p><span>Persist each decision and associate it with the relevant review and proposed change.</span></p><p><span>The interface must clearly distinguish AI-generated content from the original report and clinician-edited content.</span></p><h3><span>7.3 Workflow visibility</span></h3><p><span>Display progress through the review stages, including validation, search planning, retrieval, reranking, evidence assessment, and generation.</span></p><p><span>Provide an explicit inconclusive or insufficient-evidence state.</span></p><p><span>The user should be able to refresh or revisit a review without losing its status or progress history.</span></p><h2><span>8. Testing and Evaluation</span></h2><p><span>Automated testing must be included from the beginning of development and integrated into CI.</span></p><h3><span>8.1 Unit tests</span></h3><p><span>Cover:</span></p><ul><li><p><span>Configuration validation.</span></p></li><li><p><span>Pydantic input and output schemas.</span></p></li><li><p><span>Search plan validation.</span></p></li><li><p><span>RRF ranking logic.</span></p></li><li><p><span>Duplicate removal.</span></p></li><li><p><span>Evidence selection.</span></p></li><li><p><span>Job creation and state transitions.</span></p></li><li><p><span>Retry and lease behavior.</span></p></li><li><p><span>Clinician decision handling.</span></p></li></ul><h3><span>8.2 Integration tests</span></h3><p><span>Test interactions between:</span></p><ul><li><p><span>FastAPI and PostgreSQL.</span></p></li><li><p><span>FastAPI and MinIO.</span></p></li><li><p><span>Background workers and the persistent job queue.</span></p></li><li><p><span>Retrieval modules and FAISS.</span></p></li><li><p><span>BM25 search and ParadeDB.</span></p></li><li><p><span>Inference adapters and llama-server.</span></p></li></ul><p><span>Use mock model responses where deterministic testing is required.</span></p><h3><span>8.3 End-to-end tests</span></h3><p><span>Cover the complete workflow:</span></p><pre><code><span>Upload image and report
+## 1. Project Overview
+
+MedRAG V2 is a clinical evidence review application that helps clinicians review radiology studies using a curated library of existing cases.
+
+A user uploads a radiology image and its corresponding report. The system retrieves relevant cases using multimodal and lexical search, evaluates the supporting evidence, and generates a structured review containing observations, possible discrepancies, and proposed report edits.
+
+The system is designed to support clinical decision-making, not replace it. It must clearly communicate uncertainty, distinguish retrieved evidence from observations about the current study, and allow clinicians to accept, reject, or edit every proposed change. It must never present its output as a confirmed diagnosis or automatically modify the original report.
+
+### Primary objectives
+
+- Support radiology image and report uploads.
+- Retrieve relevant cases using image, text, and lexical search.
+- Generate structured evidence-backed review suggestions.
+- Communicate uncertainty and abstain when evidence is insufficient.
+- Allow clinicians to review and manage every proposed change.
+- Maintain traceability across uploaded studies, retrieved evidence, model outputs, and clinician decisions.
+
+## 2. System Architecture
+
+The application will use a containerized, service-oriented architecture.
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Frontend | React | Study upload, review workspace, evidence presentation, and clinician feedback |
+| API | FastAPI | Request handling, validation, job creation, and review APIs |
+| Workflow orchestration | Pydantic AI | Typed model interactions, tool execution, and workflow control |
+| Background workers | Python | Asynchronous review and retrieval processing |
+| Database | PostgreSQL | Persistent application data and source of truth |
+| Vector search | FAISS | Dense image and text similarity search |
+| Lexical search | ParadeDB `pg_search` | BM25-based retrieval |
+| Object storage | MinIO | Original uploads and derived image storage |
+| LLM inference | llama-server | Local model inference through a provider-neutral interface |
+| Reverse proxy | Nginx | Public entry point, frontend serving, and API routing |
+| Monitoring | Prometheus and Grafana | Metrics collection, dashboards, and service monitoring |
+| Documentation | Sphinx and GitHub Pages | Technical documentation and project reference |
+
+All services will run in Docker containers. Persistent data will be stored in named Docker volumes.
+
+Nginx will be the only publicly exposed service. PostgreSQL, MinIO, inference services, workers, and monitoring endpoints will remain on private Docker networks.
+
+Non-secret configuration will be maintained in a validated YAML configuration file. Passwords, API credentials, and other sensitive settings will be supplied through Docker secrets.
+
+### High-level architecture
+
+```text
+                         User
+                          |
+                          v
+                    React Frontend
+                          |
+                          v
+                    Nginx Gateway
+                          |
+                          v
+                      FastAPI
+                          |
+             +------------+------------+
+             |            |            |
+             v            v            v
+         PostgreSQL     MinIO      Job Queue
+             |                         |
+             |                         v
+             |                    Background
+             |                      Worker
+             |                         |
+             |              +----------+----------+
+             |              |          |          |
+             |              v          v          v
+             |            FAISS     PostgreSQL  llama-server
+             |          Retrieval   BM25 Search   |
+             |              |          |          |
+             |              +----------+----------+
+             |                         |
+             |                         v
+             |                   Evidence Pack
+             |                         |
+             |                         v
+             |                    Final Review
+             |                         |
+             +-------------------------+
+                          |
+                          v
+                  Clinician Review
+```
+
+## 3. API and Background Job Architecture
+
+The review workflow involves multiple model calls, retrieval operations, and potentially expensive inference tasks. These operations must not depend on the lifetime of an HTTP request.
+
+### 3.1 Persistent job processing
+
+Use a PostgreSQL-backed job queue initially, avoiding the need to introduce Redis, Celery, or additional infrastructure before they become necessary.
+
+Workers will claim jobs using:
+
+```sql
+SELECT ...
+FROM jobs
+WHERE status = 'queued'
+ORDER BY created_at
+FOR UPDATE SKIP LOCKED
+LIMIT 1;
+```
+
+Job claiming and state transitions must be performed transactionally. Workers should use leases so that jobs abandoned by crashed workers can be recovered.
+
+The submission workflow will be:
+
+```text
+POST /api/reviews
+        |
+        v
+Validate request
+        |
+        v
+Store original uploads in MinIO
+        |
+        v
+Create review and job records
+        |
+        v
+Return job_id
+        |
+        v
+Background worker processes job
+        |
+        v
+Persist progress and final review
+        |
+        v
+Clinician reviews result
+```
+
+The API should return `202 Accepted` with a `job_id` for successfully submitted asynchronous reviews.
+
+### 3.2 Job lifecycle and reliability
+
+Implement the following capabilities:
+
+- **Idempotency:** Accept idempotency keys to prevent duplicate review submissions.
+- **Retries:** Use controlled retry policies with exponential backoff for transient failures.
+- **Worker leases:** Allow abandoned jobs to be recovered after worker failures.
+- **Dead-letter handling:** Move permanently failed jobs into a terminal failure state for inspection.
+- **Cancellation:** Allow users to cancel jobs that have not completed.
+- **Timeouts:** Define execution timeouts for individual stages and the overall workflow.
+- **Persistent progress:** Store job state and progress events in PostgreSQL.
+- **Recovery:** Resume or safely restart eligible jobs after API, worker, or inference service failures.
+
+Define explicit job states, such as:
+
+`queued → running → completed`
+
+Additional terminal or intermediate states should include `failed`, `cancelled`, and `awaiting_clinician_review`.
+
+### 3.3 API endpoints
+
+The initial API should include:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/reviews` | Submit a study for review |
+| `GET /api/reviews/{review_id}` | Retrieve a review |
+| `GET /api/jobs/{job_id}` | Retrieve job status and progress |
+| `GET /api/jobs/{job_id}/events` | Subscribe to job progress using SSE |
+| `POST /api/jobs/{job_id}/cancel` | Request job cancellation |
+| `POST /api/reviews/{review_id}/decisions` | Submit clinician decisions |
+| `GET /api/cases/{case_id}` | Retrieve supporting case information |
+
+The API must validate all incoming data using Pydantic schemas.
+
+### 3.4 Server-Sent Events
+
+Use Server-Sent Events (SSE) for real-time progress updates. The workflow primarily requires one-way communication from the backend to the frontend.
+
+Example progress stages:
+
+1. Job created
+2. Validating input
+3. Generating search plan
+4. Retrieving evidence
+5. Reranking evidence
+6. Evaluating evidence sufficiency
+7. Generating review
+8. Awaiting clinician review
+9. Completed
+
+Implement heartbeat events, automatic reconnection, and event replay using event IDs. Support the `Last-Event-ID` header so that a refreshed browser can retrieve missed events.
+
+Polling through `GET /api/jobs/{job_id}` should remain available as a fallback.
+
+Configure Nginx to disable proxy buffering for SSE endpoints and set appropriate connection and proxy timeouts.
+
+## 4. Agent Workflow and Model Architecture
+
+Use Pydantic AI for typed model interactions, structured outputs, and workflow orchestration.
+
+The agent must operate within a controlled set of approved tools. It must not generate SQL, execute arbitrary commands, or access unrestricted application functionality.
+
+### 4.1 Input validation
+
+The workflow begins by validating the submitted image, report, and associated metadata.
+
+The system should verify:
+
+- Required input fields are present.
+- Uploaded files have supported formats and valid content.
+- Image and report data can be processed.
+- The request satisfies configured file-size and input constraints.
+
+Original uploads must remain unchanged.
+
+### 4.2 Search plan generation
+
+Use **Qwen 3.5 0.8B** to generate a structured search plan.
+
+The plan should contain:
+
+- Text search queries.
+- Relevant keywords.
+- Important clinical concepts.
+- Required evidence fields.
+- Search constraints derived from the submitted report.
+
+Validate the generated plan using Pydantic before executing any retrieval operations.
+
+The agent may only invoke explicitly approved retrieval tools.
+
+### 4.3 Evidence retrieval
+
+Execute the following retrieval operations in parallel:
+
+1. Dense image search using FAISS and MedSigLIP embeddings.
+2. Dense text search using FAISS and MedSigLIP embeddings.
+3. BM25 lexical search using PostgreSQL and ParadeDB's `pg_search` extension.
+
+The retrieval module should expose a consistent interface independent of the underlying search implementation.
+
+### 4.4 Ranking and reranking
+
+Use Reciprocal Rank Fusion (RRF) to combine the retrieved rankings.
+
+RRF is appropriate because it combines ranked lists without assuming that raw scores from different retrieval systems are directly comparable.
+
+For text candidates, apply the medical text cross-encoder:
+
+`ncbi/MedCPT-Cross-Encoder`
+
+The cross-encoder must only receive supported text inputs. Do not pass image embeddings into the model.
+
+Keep image similarity, text relevance, BM25 relevance, and cross-encoder scores as separate retrieval signals. Do not treat these scores as interchangeable.
+
+After ranking and reranking:
+
+- Remove duplicate cases.
+- Select the strongest relevant candidates.
+- Preserve case IDs and retrieval metadata.
+- Extract compact report excerpts and relevant evidence.
+- Construct a structured evidence pack for the final review stage.
+
+### 4.5 Evidence sufficiency assessment
+
+Before generating the final review, evaluate whether the retrieved evidence is sufficient and relevant.
+
+The system should be able to return an explicit insufficient-evidence outcome.
+
+A lack of strong retrieval results must not be compensated for by generating more confident or speculative claims.
+
+### 4.6 Final review generation
+
+Use **Qwen 3.5 0.8B** to generate the final structured review using:
+
+- The submitted radiology image.
+- The original report.
+- The validated evidence pack.
+- The evidence sufficiency assessment.
+
+The output schema should distinguish:
+
+| Field | Description |
+|---|---|
+| Observations | Findings identified in the submitted study |
+| Possible discrepancies | Potential inconsistencies or omissions in the original report |
+| Proposed edits | Suggested changes to report wording |
+| Supporting evidence | Retrieved case IDs and relevant excerpts |
+| Uncertainty | Confidence limitations and unresolved questions |
+| Evidence sufficiency | Whether sufficient supporting evidence was retrieved |
+| Review status | Pending clinician review, accepted, rejected, or edited |
+
+The system must distinguish observations about the current study from findings reported in retrieved cases. Similarity to an existing case is not proof that the same finding exists in the submitted image.
+
+### 4.7 Output validation and safety
+
+Validate the final response against its Pydantic schema.
+
+Additionally:
+
+- Confirm that every cited case ID exists.
+- Confirm that important claims are supported by the supplied evidence pack.
+- Ensure proposed edits are linked to their supporting evidence.
+- Preserve uncertainty and insufficient-evidence outcomes.
+- Prevent unsupported claims from being presented as established findings.
+- Require clinician review before any proposed edit is accepted.
+
+The original report must remain unchanged. Clinician decisions and edited versions must be stored separately.
+
+## 5. Inference Architecture
+
+Use a provider-neutral LLM interface so that the application, prompts, output schemas, and frontend do not depend on a specific inference provider.
+
+The initial inference implementation will use `llama-server`.
+
+### 5.1 Model integration
+
+The initial model configuration will use quantized GGUF distributions of Qwen 3.5 0.8B.
+
+The inference adapter must provide a consistent contract for:
+
+- Model initialization and readiness.
+- Text generation.
+- Multimodal input where supported.
+- Structured output generation.
+- Timeout and error handling.
+- Model metadata and version reporting.
+
+### 5.2 Multimodal compatibility validation
+
+The GGUF distribution and llama.cpp multimodal capabilities must be verified before committing to the final inference architecture.
+
+Specifically, validate:
+
+- The exact Qwen 3.5 model version.
+- GGUF conversion compatibility.
+- Image preprocessing and input requirements.
+- llama.cpp build and multimodal support.
+- Compatibility with JSON-schema or grammar-constrained generation.
+
+Multimodal support in llama.cpp must not be assumed to work identically across model versions and builds.
+
+If the selected model and runtime combination cannot reliably support the required image input path, the inference adapter should allow an alternative compatible provider without requiring changes to the application workflow.
+
+### 5.3 Structured generation
+
+Use JSON-schema constrained decoding or grammar-based generation when supported by the selected model and runtime.
+
+Pydantic validation remains mandatory because constrained decoding does not guarantee factual correctness or evidence support.
+
+### 5.4 Model lifecycle
+
+- Store model weights in persistent cache volumes.
+- Avoid downloading weights on every container restart.
+- Warm models before marking the inference service ready.
+- Expose health and readiness endpoints.
+- Track model versions and inference configuration with each review.
+
+## 6. Data and Retrieval Architecture
+
+### 6.1 PostgreSQL
+
+PostgreSQL will be the primary source of truth for application data.
+
+It should store:
+
+- Case metadata.
+- Study and series metadata.
+- Original report content.
+- Findings and annotations.
+- Object-storage references.
+- Evidence references.
+- Job states and progress events.
+- Generated review results.
+- Clinician decisions and edits.
+- Model and retrieval index versions.
+
+FAISS must not be treated as the authoritative case database.
+
+### 6.2 MinIO
+
+MinIO will provide S3-compatible object storage.
+
+It will store:
+
+- Original radiology uploads.
+- Original report files, where applicable.
+- Derived images and image representations.
+- Any other generated artifacts required by the workflow.
+
+Preserve the original source bytes. Store object keys, metadata, and relationships in PostgreSQL.
+
+### 6.3 FAISS
+
+FAISS will provide dense vector search for image and text retrieval.
+
+Treat each FAISS index as a persistent, versioned artifact managed through a dedicated retrieval module.
+
+Maintain an index manifest containing:
+
+```json
+{
+  "index_name": "medsiglip_image_v1",
+  "embedding_model": "google/medsiglip-448",
+  "embedding_dimension": 0,
+  "metric": "cosine",
+  "normalization": "l2",
+  "index_version": 1,
+  "created_at": "...",
+  "case_count": 10000
+}
+```
+
+The embedding dimension shown above is a placeholder. Confirm it against the actual selected model implementation before creating the index.
+
+The manifest should also record relevant model and preprocessing versions so that indexes can be reproduced and rebuilt when necessary.
+
+### 6.4 BM25 search
+
+Use PostgreSQL with ParadeDB's `pg_search` extension for BM25 lexical retrieval.
+
+Keep the lexical-search interface independent of ParadeDB so that the underlying implementation can be replaced without changing the agent workflow.
+
+## 7. Frontend and Clinician Review Workspace
+
+Build the frontend in React as a focused workspace for reviewing the original study, generated suggestions, and supporting evidence.
+
+Organize the interface into four primary areas:
+
+| Section | Content |
+|---|---|
+| Original study | Uploaded radiology image and study metadata |
+| Original report | Unmodified submitted report |
+| AI review | Observations, possible discrepancies, uncertainty, and proposed edits |
+| Supporting evidence | Retrieved cases, report excerpts, images, and retrieval signals |
+
+### 7.1 Evidence presentation
+
+Each evidence card should display:
+
+- Case ID.
+- Relevant image or image preview.
+- Report excerpt.
+- Retrieval rank.
+- Image similarity.
+- Text retrieval relevance.
+- BM25 and cross-encoder signals, where applicable.
+
+Display retrieval signals separately rather than combining them into an unexplained confidence score.
+
+### 7.2 Review interactions
+
+For every proposed edit, the clinician must be able to:
+
+- Accept the suggestion.
+- Reject the suggestion.
+- Edit the suggested wording.
+
+Persist each decision and associate it with the relevant review and proposed change.
+
+The interface must clearly distinguish AI-generated content from the original report and clinician-edited content.
+
+### 7.3 Workflow visibility
+
+Display progress through the review stages, including validation, search planning, retrieval, reranking, evidence assessment, and generation.
+
+Provide an explicit inconclusive or insufficient-evidence state.
+
+The user should be able to refresh or revisit a review without losing its status or progress history.
+
+## 8. Testing and Evaluation
+
+Automated testing must be included from the beginning of development and integrated into CI.
+
+### 8.1 Unit tests
+
+Cover:
+
+- Configuration validation.
+- Pydantic input and output schemas.
+- Search plan validation.
+- RRF ranking logic.
+- Duplicate removal.
+- Evidence selection.
+- Job creation and state transitions.
+- Retry and lease behavior.
+- Clinician decision handling.
+
+### 8.2 Integration tests
+
+Test interactions between:
+
+- FastAPI and PostgreSQL.
+- FastAPI and MinIO.
+- Background workers and the persistent job queue.
+- Retrieval modules and FAISS.
+- BM25 search and ParadeDB.
+- Inference adapters and llama-server.
+
+Use mock model responses where deterministic testing is required.
+
+### 8.3 End-to-end tests
+
+Cover the complete workflow:
+
+```text
+Upload image and report
           |
           v
 Validate input
@@ -40,6 +526,212 @@ Generate structured review
 Validate output
           |
           v
-Clinician accepts, rejects, or edits</span></code></pre><p><span>Include failure scenarios such as:</span></p><ul><li><p><span>Invalid uploads.</span></p></li><li><p><span>Empty retrieval results.</span></p></li><li><p><span>Duplicate submissions.</span></p></li><li><p><span>Inference timeouts.</span></p></li><li><p><span>Inference service failures.</span></p></li><li><p><span>Worker restarts.</span></p></li><li><p><span>Invalid model output.</span></p></li><li><p><span>Missing or invalid evidence references.</span></p></li><li><p><span>Job cancellation.</span></p></li><li><p><span>Insufficient evidence and abstention.</span></p></li></ul><h3><span>8.4 Retrieval and model evaluation</span></h3><p><span>Maintain a curated evaluation dataset with appropriate data governance and access controls.</span></p><p><span>Evaluate retrieval quality using metrics such as Recall@K, Precision@K, MRR, and nDCG.</span></p><p><span>Evaluate the generated reviews for:</span></p><ul><li><p><span>Evidence support.</span></p></li><li><p><span>Accuracy of cited case references.</span></p></li><li><p><span>Relevance of proposed edits.</span></p></li><li><p><span>Unsupported or speculative claims.</span></p></li><li><p><span>Appropriate uncertainty and abstention.</span></p></li><li><p><span>Consistency of structured output.</span></p></li></ul><p><span>Record latency, throughput, resource usage, and failure rates for the retrieval and inference stages.</span></p><p><span>Establish evaluation criteria before using the system in any clinical workflow. Passing software tests alone does not establish clinical validity.</span></p><h2><span>9. Monitoring, Logging, and Deployment</span></h2><p><span>Use Docker Compose or an equivalent container orchestration setup for local deployment.</span></p><h3><span>9.1 Monitoring</span></h3><p><span>Deploy Prometheus and Grafana with persistent storage.</span></p><p><span>Provision dashboards and data sources through version-controlled configuration files.</span></p><p><span>Monitor:</span></p><ul><li><p><span>Service availability and health.</span></p></li><li><p><span>Job queue length and processing times.</span></p></li><li><p><span>Job success and failure rates.</span></p></li><li><p><span>Retrieval activity and latency.</span></p></li><li><p><span>Model inference latency.</span></p></li><li><p><span>Evidence sufficiency and abstention rates.</span></p></li><li><p><span>Worker activity.</span></p></li><li><p><span>Memory and CPU utilization.</span></p></li><li><p><span>Storage utilization.</span></p></li></ul><p><span>Avoid high-cardinality Prometheus labels such as raw search queries, report contents, job IDs, or case IDs.</span></p><h3><span>9.2 Logging</span></h3><p><span>Use structured JSON logs containing relevant operational metadata:</span></p><ul><li><p><span>Request IDs.</span></p></li><li><p><span>Job IDs.</span></p></li><li><p><span>Review IDs.</span></p></li><li><p><span>Workflow stage.</span></p></li><li><p><span>Model and index versions.</span></p></li><li><p><span>Stage execution times.</span></p></li><li><p><span>Error categories and details.</span></p></li></ul><p><span>Do not place raw patient information, report text, or other sensitive clinical data in ordinary application logs.</span></p><h3><span>9.3 Deployment and security</span></h3><ul><li><p><span>Expose only Nginx publicly.</span></p></li><li><p><span>Keep internal services on private Docker networks.</span></p></li><li><p><span>Configure HTTPS termination at Nginx.</span></p></li><li><p><span>Apply upload size limits and suitable proxy timeouts.</span></p></li><li><p><span>Disable proxy buffering for SSE endpoints.</span></p></li><li><p><span>Use Docker secrets for credentials.</span></p></li><li><p><span>Persist PostgreSQL, MinIO, FAISS, and model cache data using named volumes.</span></p></li><li><p><span>Implement authentication and authorization before exposing clinical data to users.</span></p></li><li><p><span>Maintain an audit trail of review access and clinician decisions.</span></p></li></ul><h2><span>10. Documentation and CI</span></h2><p><span>Use Sphinx to maintain the project's technical documentation and publish it through GitHub Pages.</span></p><p><span>Documentation should include:</span></p><ul><li><p><span>Project overview and architecture.</span></p></li><li><p><span>Service responsibilities and deployment instructions.</span></p></li><li><p><span>API reference.</span></p></li><li><p><span>Configuration and environment setup.</span></p></li><li><p><span>Database and storage design.</span></p></li><li><p><span>Agent workflow and model integration.</span></p></li><li><p><span>Retrieval and indexing architecture.</span></p></li><li><p><span>Testing methodology and results.</span></p></li><li><p><span>Retrieval and inference benchmarks.</span></p></li><li><p><span>Known limitations and compatibility requirements.</span></p></li></ul><p><span>Set up CI to run automated checks on every relevant pull request and code update.</span></p><p><span>The CI pipeline should include:</span></p><ul><li><p><span>Formatting and linting.</span></p></li><li><p><span>Static checks and type validation.</span></p></li><li><p><span>Unit tests.</span></p></li><li><p><span>Integration tests where supported.</span></p></li><li><p><span>Application and container build checks.</span></p></li></ul><p><span>Display the CI test status using a badge in the repository README.</span></p><h2><span>11. Implementation Phases</span></h2><h3><span>Phase 1: Foundation and Infrastructure</span></h3><ul><li><p><span>Create the repository structure.</span></p></li><li><p><span>Establish the Docker environment.</span></p></li><li><p><span>Configure FastAPI and React.</span></p></li><li><p><span>Set up PostgreSQL and MinIO.</span></p></li><li><p><span>Implement validated YAML configuration and Docker secrets.</span></p></li><li><p><span>Configure Nginx and private service networking.</span></p></li><li><p><span>Establish CI and initial automated tests.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> A running application foundation with persistent database and object storage.</span></p><h3><span>Phase 2: Persistent Job Processing</span></h3><ul><li><p><span>Implement review and job records.</span></p></li><li><p><span>Build the PostgreSQL-backed job queue.</span></p></li><li><p><span>Add worker leasing, retries, idempotency, and cancellation.</span></p></li><li><p><span>Implement persistent progress events.</span></p></li><li><p><span>Add job-status and SSE endpoints.</span></p></li><li><p><span>Implement frontend progress tracking.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> An asynchronous review workflow that can recover from service and worker restarts.</span></p><h3><span>Phase 3: Retrieval Infrastructure</span></h3><ul><li><p><span>Integrate the selected MedSigLIP model.</span></p></li><li><p><span>Implement image and text embedding generation.</span></p></li><li><p><span>Build FAISS indexes and version manifests.</span></p></li><li><p><span>Configure ParadeDB BM25 search.</span></p></li><li><p><span>Implement parallel retrieval.</span></p></li><li><p><span>Add RRF ranking, MedCPT reranking, and duplicate removal.</span></p></li><li><p><span>Build the structured evidence pack.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> A working multimodal and lexical retrieval pipeline.</span></p><h3><span>Phase 4: Agent and Inference Integration</span></h3><ul><li><p><span>Validate Qwen 3.5 0.8B and its GGUF distribution.</span></p></li><li><p><span>Verify multimodal compatibility with the selected llama.cpp build.</span></p></li><li><p><span>Implement the provider-neutral inference adapter.</span></p></li><li><p><span>Integrate Pydantic AI.</span></p></li><li><p><span>Implement structured search planning.</span></p></li><li><p><span>Implement evidence sufficiency assessment.</span></p></li><li><p><span>Generate and validate structured review outputs.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> An end-to-end agent workflow that generates evidence-backed review suggestions and supports abstention.</span></p><h3><span>Phase 5: Frontend Review Workspace</span></h3><ul><li><p><span>Build the study and image viewer.</span></p></li><li><p><span>Display the original report.</span></p></li><li><p><span>Implement AI review and proposed edits.</span></p></li><li><p><span>Build supporting evidence cards.</span></p></li><li><p><span>Add clinician accept, reject, and edit interactions.</span></p></li><li><p><span>Persist clinician decisions and review history.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> A complete clinician-facing review workspace.</span></p><h3><span>Phase 6: Evaluation, Monitoring, and Documentation</span></h3><ul><li><p><span>Expand unit, integration, and end-to-end test coverage.</span></p></li><li><p><span>Build the retrieval and model evaluation pipeline.</span></p></li><li><p><span>Integrate Prometheus and Grafana.</span></p></li><li><p><span>Add structured logging and operational dashboards.</span></p></li><li><p><span>Benchmark retrieval and inference performance.</span></p></li><li><p><span>Complete Sphinx documentation and GitHub Pages deployment.</span></p></li><li><p><span>Finalize CI and the repository README.</span></p></li></ul><p><strong><span>Deliverable:</span></strong><span> A tested, monitored, documented, and reproducible V2 application.</span></p><h2><span>12. Key Technical Constraints and Decisions</span></h2><p><span>The following items must be verified or maintained throughout implementation:</span></p><ol start="1"><li><p><strong><span>Multimodal inference compatibility:</span></strong><span> Confirm that the chosen Qwen 3.5 GGUF model, llama.cpp build, and image processing path work together before finalizing the inference architecture.</span></p></li><li><p><strong><span>Model output reliability:</span></strong><span> Use constrained decoding where supported, but always perform Pydantic validation and evidence-support checks.</span></p></li><li><p><strong><span>Retrieval separation:</span></strong><span> Keep image similarity and text relevance as distinct signals. The MedCPT cross-encoder is used for text reranking, not image embeddings.</span></p></li><li><p><strong><span>Database as source of truth:</span></strong><span> PostgreSQL owns application and case metadata. FAISS indexes are rebuildable, versioned retrieval artifacts.</span></p></li><li><p><strong><span>Persistent workflow execution:</span></strong><span> Reviews must survive API and worker restarts. Do not rely on in-process background tasks for the main workflow.</span></p></li><li><p><strong><span>Clinical oversight:</span></strong><span> The system provides evidence review and suggested report edits, not autonomous diagnosis or report modification. Clinician decisions remain explicit and auditable.</span></p></li><li><p><strong><span>Evaluation before deployment:</span></strong><span> Retrieval quality, evidence support, abstention behavior, and model performance must be measured on a governed evaluation dataset before considering clinical use.</span></p></li></ol><h2><span>13. Expected Outcome</span></h2><p><span>MedRAG V2 will provide an end-to-end radiology evidence review workflow combining multimodal retrieval, lexical search, agent-driven orchestration, and structured LLM generation.</span></p><p><span>The final system will provide clinicians with relevant historical cases, transparent retrieval signals, evidence-linked review suggestions, and explicit uncertainty indicators. Persistent job processing, data versioning, automated testing, monitoring, and documentation will make the application reproducible, maintainable, and extensible.</span></p><!--EndFragment-->
-</body>
-</html>
+Clinician accepts, rejects, or edits
+```
+
+Include failure scenarios such as:
+
+- Invalid uploads.
+- Empty retrieval results.
+- Duplicate submissions.
+- Inference timeouts.
+- Inference service failures.
+- Worker restarts.
+- Invalid model output.
+- Missing or invalid evidence references.
+- Job cancellation.
+- Insufficient evidence and abstention.
+
+### 8.4 Retrieval and model evaluation
+
+Maintain a curated evaluation dataset with appropriate data governance and access controls.
+
+Evaluate retrieval quality using metrics such as Recall@K, Precision@K, MRR, and nDCG.
+
+Evaluate the generated reviews for:
+
+- Evidence support.
+- Accuracy of cited case references.
+- Relevance of proposed edits.
+- Unsupported or speculative claims.
+- Appropriate uncertainty and abstention.
+- Consistency of structured output.
+
+Record latency, throughput, resource usage, and failure rates for the retrieval and inference stages.
+
+Establish evaluation criteria before using the system in any clinical workflow. Passing software tests alone does not establish clinical validity.
+
+## 9. Monitoring, Logging, and Deployment
+
+Use Docker Compose or an equivalent container orchestration setup for local deployment.
+
+### 9.1 Monitoring
+
+Deploy Prometheus and Grafana with persistent storage.
+
+Provision dashboards and data sources through version-controlled configuration files.
+
+Monitor:
+
+- Service availability and health.
+- Job queue length and processing times.
+- Job success and failure rates.
+- Retrieval activity and latency.
+- Model inference latency.
+- Evidence sufficiency and abstention rates.
+- Worker activity.
+- Memory and CPU utilization.
+- Storage utilization.
+
+Avoid high-cardinality Prometheus labels such as raw search queries, report contents, job IDs, or case IDs.
+
+### 9.2 Logging
+
+Use structured JSON logs containing relevant operational metadata:
+
+- Request IDs.
+- Job IDs.
+- Review IDs.
+- Workflow stage.
+- Model and index versions.
+- Stage execution times.
+- Error categories and details.
+
+Do not place raw patient information, report text, or other sensitive clinical data in ordinary application logs.
+
+### 9.3 Deployment and security
+
+- Expose only Nginx publicly.
+- Keep internal services on private Docker networks.
+- Configure HTTPS termination at Nginx.
+- Apply upload size limits and suitable proxy timeouts.
+- Disable proxy buffering for SSE endpoints.
+- Use Docker secrets for credentials.
+- Persist PostgreSQL, MinIO, FAISS, and model cache data using named volumes.
+- Implement authentication and authorization before exposing clinical data to users.
+- Maintain an audit trail of review access and clinician decisions.
+
+## 10. Documentation and CI
+
+Use Sphinx to maintain the project's technical documentation and publish it through GitHub Pages.
+
+Documentation should include:
+
+- Project overview and architecture.
+- Service responsibilities and deployment instructions.
+- API reference.
+- Configuration and environment setup.
+- Database and storage design.
+- Agent workflow and model integration.
+- Retrieval and indexing architecture.
+- Testing methodology and results.
+- Retrieval and inference benchmarks.
+- Known limitations and compatibility requirements.
+
+Set up CI to run automated checks on every relevant pull request and code update.
+
+The CI pipeline should include:
+
+- Formatting and linting.
+- Static checks and type validation.
+- Unit tests.
+- Integration tests where supported.
+- Application and container build checks.
+
+Display the CI test status using a badge in the repository README.
+
+## 11. Implementation Phases
+
+### Phase 1: Foundation and Infrastructure
+
+- Create the repository structure.
+- Establish the Docker environment.
+- Configure FastAPI and React.
+- Set up PostgreSQL and MinIO.
+- Implement validated YAML configuration and Docker secrets.
+- Configure Nginx and private service networking.
+- Establish CI and initial automated tests.
+
+**Deliverable:** A running application foundation with persistent database and object storage.
+
+### Phase 2: Persistent Job Processing
+
+- Implement review and job records.
+- Build the PostgreSQL-backed job queue.
+- Add worker leasing, retries, idempotency, and cancellation.
+- Implement persistent progress events.
+- Add job-status and SSE endpoints.
+- Implement frontend progress tracking.
+
+**Deliverable:** An asynchronous review workflow that can recover from service and worker restarts.
+
+### Phase 3: Retrieval Infrastructure
+
+- Integrate the selected MedSigLIP model.
+- Implement image and text embedding generation.
+- Build FAISS indexes and version manifests.
+- Configure ParadeDB BM25 search.
+- Implement parallel retrieval.
+- Add RRF ranking, MedCPT reranking, and duplicate removal.
+- Build the structured evidence pack.
+
+**Deliverable:** A working multimodal and lexical retrieval pipeline.
+
+### Phase 4: Agent and Inference Integration
+
+- Validate Qwen 3.5 0.8B and its GGUF distribution.
+- Verify multimodal compatibility with the selected llama.cpp build.
+- Implement the provider-neutral inference adapter.
+- Integrate Pydantic AI.
+- Implement structured search planning.
+- Implement evidence sufficiency assessment.
+- Generate and validate structured review outputs.
+
+**Deliverable:** An end-to-end agent workflow that generates evidence-backed review suggestions and supports abstention.
+
+### Phase 5: Frontend Review Workspace
+
+- Build the study and image viewer.
+- Display the original report.
+- Implement AI review and proposed edits.
+- Build supporting evidence cards.
+- Add clinician accept, reject, and edit interactions.
+- Persist clinician decisions and review history.
+
+**Deliverable:** A complete clinician-facing review workspace.
+
+### Phase 6: Evaluation, Monitoring, and Documentation
+
+- Expand unit, integration, and end-to-end test coverage.
+- Build the retrieval and model evaluation pipeline.
+- Integrate Prometheus and Grafana.
+- Add structured logging and operational dashboards.
+- Benchmark retrieval and inference performance.
+- Complete Sphinx documentation and GitHub Pages deployment.
+- Finalize CI and the repository README.
+
+**Deliverable:** A tested, monitored, documented, and reproducible V2 application.
+
+## 12. Key Technical Constraints and Decisions
+
+The following items must be verified or maintained throughout implementation:
+
+1. **Multimodal inference compatibility:** Confirm that the chosen Qwen 3.5 GGUF model, llama.cpp build, and image processing path work together before finalizing the inference architecture.
+
+2. **Model output reliability:** Use constrained decoding where supported, but always perform Pydantic validation and evidence-support checks.
+
+3. **Retrieval separation:** Keep image similarity and text relevance as distinct signals. The MedCPT cross-encoder is used for text reranking, not image embeddings.
+
+4. **Database as source of truth:** PostgreSQL owns application and case metadata. FAISS indexes are rebuildable, versioned retrieval artifacts.
+
+5. **Persistent workflow execution:** Reviews must survive API and worker restarts. Do not rely on in-process background tasks for the main workflow.
+
+6. **Clinical oversight:** The system provides evidence review and suggested report edits, not autonomous diagnosis or report modification. Clinician decisions remain explicit and auditable.
+
+7. **Evaluation before deployment:** Retrieval quality, evidence support, abstention behavior, and model performance must be measured on a governed evaluation dataset before considering clinical use.
+
+## 13. Expected Outcome
+
+MedRAG V2 will provide an end-to-end radiology evidence review workflow combining multimodal retrieval, lexical search, agent-driven orchestration, and structured LLM generation.
+
+The final system will provide clinicians with relevant historical cases, transparent retrieval signals, evidence-linked review suggestions, and explicit uncertainty indicators. Persistent job processing, data versioning, automated testing, monitoring, and documentation will make the application reproducible, maintainable, and extensible.
